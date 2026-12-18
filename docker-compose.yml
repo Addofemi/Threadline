@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: threadline_postgres
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - threadline_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-threadline} -d ${POSTGRES_DB:-threadline_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  threadline_pgdata:

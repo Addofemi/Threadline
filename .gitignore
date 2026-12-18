@@ -1,0 +1,17 @@
+# Environment & secrets
+.env
+.env.local
+
+# Node / TypeScript
+node_modules/
+dist/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db

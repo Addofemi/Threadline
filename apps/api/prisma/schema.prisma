@@ -1,0 +1,151 @@
+// Generates the type-safe Prisma Client library that apps/api uses to query Postgres.
+// In Prisma 7, specifying an explicit output folder is required.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// Declares which database engine we use. The URL itself lives in prisma.config.ts.
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// ENUMS: Fixed sets of allowed values enforced directly by PostgreSQL.
+// This stops typos like "indvidual" or "nip" vs "NIP" from sneaking into the DB.
+// ---------------------------------------------------------------------------
+
+enum AccountType {
+  INDIVIDUAL  // Regular customer account
+  BUSINESS    // Corporate / merchant account
+  PAYROLL     // Look-alike benign pattern: sends to many staff at once
+  TRADER      // Look-alike benign pattern: receives from many buyers
+  COLLECTION  // Look-alike benign pattern: church / cooperative contributions
+  EXTERNAL    // Account at another bank (known only by accountRef + bankCode)
+}
+
+enum Channel {
+  NIP       // Nigeria Inter-Bank Settlement System Instant Payment
+  USSD      // Feature-phone banking (*xxx# codes)
+  POS       // Point-of-Sale terminal
+  MOBILE    // Mobile banking app
+  INTERNET  // Web / internet banking
+}
+
+enum AlertStatus {
+  OPEN          // Newly flagged by the detector, waiting for an analyst
+  UNDER_REVIEW  // An analyst has opened it and is investigating
+  DISMISSED     // Reviewed and cleared (false positive / legitimate activity)
+  ESCALATED     // Sent forward into the bank's own approval process
+}
+
+enum CaseRecommendation {
+  MONITOR          // Keep watching the account without interfering
+  HOLD             // Recommend the bank place a temporary hold
+  ESCALATE         // Recommend escalation to compliance / fraud leadership
+  CLOSE_NO_ACTION  // Close the case; no suspicious activity confirmed
+}
+
+// ---------------------------------------------------------------------------
+// MODELS: Each model maps to one table in PostgreSQL (renamed via @@map).
+// ---------------------------------------------------------------------------
+
+model Account {
+  id          String      @id @default(cuid()) // Unique internal primary key
+  accountRef  String      @unique              // Pseudonymized code; never store raw customer names
+  bankCode    String      @default("INTERNAL") // Identifies outside banks for external transfers
+  accountType AccountType @default(INDIVIDUAL) // Helps evaluate false positives on look-alike accounts
+  isExternal  Boolean     @default(false)      // True if account lives at another bank
+  createdAt   DateTime    @default(now())      // Timestamp when the record was inserted
+
+  // Back-relations (these do NOT create columns; they let Prisma join related rows)
+
+  sentTransactions     Transaction[] @relation("SentTransactions")
+  receivedTransactions Transaction[] @relation("ReceivedTransactions")
+  alerts               Alert[]
+
+  // Indexes speed up filtering by account type or external bank code
+
+  @@index([accountType])
+  @@index([bankCode])
+  @@map("accounts") // Actual table name in PostgreSQL (snake_case, plural)
+}
+
+model Transaction {
+  id                String   @id @default(cuid())
+  txRef             String   @unique               // Prevents duplicate ingestion of the same transfer
+  senderAccountId   String                         // Foreign key -> accounts.id (who sent money)
+  receiverAccountId String                         // Foreign key -> accounts.id (who received money)
+  amount            Decimal  @db.Decimal(18, 2)    // Exact fixed-point money (never use Float for currency)
+  channel           Channel                        // Payment rail used (NIP, USSD, POS, etc.)
+  narration         String   @default("")          // Free-text transfer description (often messy in real life)
+  occurredAt        DateTime                       // When the transfer actually happened
+
+  // Ground-truth labels ONLY for grading our detector on synthetic data.
+  // The detector rules must NEVER read these two columns.
+
+  isFraudLabel      Boolean  @default(false)
+  patternLabel      String?                        // e.g. "mule_chain", "payroll", "trader", "church_coop"
+
+  // Named relations because Transaction points to Account TWICE (sender & receiver)
+
+  sender   Account @relation("SentTransactions", fields: [senderAccountId], references: [id])
+  receiver Account @relation("ReceivedTransactions", fields: [receiverAccountId], references: [id])
+
+  // Composite indexes make multi-hop fund tracing (Victim -> A -> B -> C) fast
+
+  @@index([senderAccountId, occurredAt])
+  @@index([receiverAccountId, occurredAt])
+  @@index([occurredAt])
+  @@map("transactions")
+}
+
+model Alert {
+  id        String      @id @default(cuid())
+  accountId String                         // Foreign key -> accounts.id (flagged account)
+  groupKey  String?                        // Shared key used to merge duplicate alerts for one scheme
+  riskScore Int                            // 0-100 score used to rank the analyst queue
+  reasons   Json                           // Array of plain-English reasons explaining why it fired
+  status    AlertStatus @default(OPEN)
+  createdAt DateTime    @default(now())
+
+  account Account @relation(fields: [accountId], references: [id])
+  case    Case?   // Optional 1-to-1 link: an Alert only becomes a Case when investigated
+
+  // Speeds up the main analyst queue query: filter by status, sort by riskScore
+
+  @@index([status, riskScore])
+  @@index([groupKey])
+  @@map("alerts")
+}
+
+model Case {
+  id             String             @id @default(cuid())
+  alertId        String             @unique // @unique enforces 1 Case per Alert
+  assignedTo     String?                    // Analyst ID (nullable until someone picks it up)
+  notes          String             @default("")
+  recommendation CaseRecommendation @default(MONITOR) // Human recommendation only; never auto-blocks
+  updatedAt      DateTime           @updatedAt // Prisma auto-updates this timestamp on every save
+  createdAt      DateTime           @default(now())
+
+  alert Alert @relation(fields: [alertId], references: [id])
+
+  @@map("cases")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actor      String                         // Analyst ID or "system"
+  action     String                         // e.g. "VIEW_GRAPH", "UPDATE_CASE", "EXPORT_REPORT"
+  entityType String                         // e.g. "Alert", "Case", "Account"
+  entityId   String                         // ID of the record that was accessed or changed
+  metadata   Json?                          // Extra context (optional JSON)
+  createdAt  DateTime @default(now())
+
+  // Speeds up looking up the full audit trail for a specific Case or Alert
+  
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

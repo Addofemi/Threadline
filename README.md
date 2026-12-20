@@ -10,32 +10,32 @@ Threadline/
 │   └── api/          # Node.js, TypeScript, Express 5, Prisma 7 REST API (port 4000)
 └── services/
     └── engine/       # Python synthetic data generator & rule-based mule detector
+```
 
+- **Database:** Dockerized PostgreSQL on port `5434` (managed via Prisma 7).
+- **Detection Logic:** Rapid pass-through heuristic (`inflow -> quick split/forward -> external cash-out`) with deterministic seeds for reproducible evaluation.
+- **Upcoming:** React analyst frontend (`apps/web`).
 
-Database: Dockerized PostgreSQL on port 5434 (managed via Prisma 7).
+## Prerequisites
 
-Detection Logic: Rapid pass-through heuristic (inflow -> quick split/forward -> external cash-out) with deterministic seeds for reproducible evaluation.
+- **Node.js** & **npm**
+- **Python 3.11+**
+- **Docker** (for PostgreSQL)
 
-Upcoming: React analyst frontend (apps/web).
+## Environment Setup
 
-Prerequisites
-Node.js & npm
+Create a `.env` file in the repo root (`Threadline/.env`) with your PostgreSQL connection string:
 
-Python 3.11+
-
-Docker (for PostgreSQL)
-
-
-Environment Setup
-Create a .env file in the repo root (Threadline/.env) with your PostgreSQL connection string:
-
+```env
 DATABASE_URL="postgresql://USER:PASSWORD@localhost:5434/threadline?schema=public"
 API_PORT=4000
+```
 
-Note: Both Prisma and the Python engine share this single .env. The Python scripts automatically strip ?schema=public for psycopg compatibility.
+> **Note:** Both Prisma and the Python engine share this single `.env`. The Python scripts automatically strip `?schema=public` for `psycopg` compatibility.
 
-1. Run the Data Engine (services/engine)
+## 1. Run the Data Engine (`services/engine`)
 
+```powershell
 cd services/engine
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -46,20 +46,22 @@ python src\generator\generate_data.py --seed 42 --reset
 
 # Run the rule-based mule detector and print Precision/Recall
 python src\detector\detect_mules.py
+```
 
+## 2. Run the API Server (`apps/api`)
 
-2. Run the API Server (apps/api)
-
+```powershell
 cd apps/api
 npm install
 
-# Run Prisma migrations / client generation if setting up fresh
+# Generate Prisma client if setting up fresh
 npx prisma generate
 
 # Start the API server on http://localhost:4000
 node node_modules/tsx/dist/cli.mjs src/server.ts
+```
 
-We invoke tsx directly via node node_modules/tsx/dist/cli.mjs to avoid Windows/PowerShell shim quirks.
+> We invoke `tsx` directly via `node node_modules/tsx/dist/cli.mjs` to avoid Windows/PowerShell shim quirks.
 
 ## API Endpoints
 

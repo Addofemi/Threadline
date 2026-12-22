@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { fetchAlertGraph, fetchAlerts, saveCase } from "./api";
 import type { AlertItem, CaseRecommendation, GraphResponse } from "./types";
+import { MoneyTrailGraph } from "./MoneyTrailGraph";
 
 // Reusable options for the analyst recommendation dropdown
 const RECOMMENDATIONS: CaseRecommendation[] = [
@@ -440,6 +441,12 @@ function App() {
                   {/* Chronological table of filtered transaction hops */}
                   {!loadingGraph && graph && graph.edges.length > 0 ? (
                     <div style={{ overflowX: "auto" }}>
+                      {/* Visual node-and-arrow graph showing the isolated mule chain */}
+                      <MoneyTrailGraph
+                         nodes={graph.nodes}
+                         edges={graph.edges}
+                        focusAccountId={graph.focusAccountId}
+                      />      
                       <table
                         style={{
                           width: "100%",

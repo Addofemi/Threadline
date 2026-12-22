@@ -442,11 +442,17 @@ function App() {
                   {!loadingGraph && graph && graph.edges.length > 0 ? (
                     <div style={{ overflowX: "auto" }}>
                       {/* Visual node-and-arrow graph showing the isolated mule chain */}
-                      <MoneyTrailGraph
-                         nodes={graph.nodes}
-                         edges={graph.edges}
-                        focusAccountId={graph.focusAccountId}
-                      />      
+                        <MoneyTrailGraph
+                          nodes={graph.nodes}
+                          edges={graph.edges}
+                          focusAccountId={graph.focusAccountId}
+                          alertAccountIds={new Set(alerts.map((a) => a.account.id))}
+                          onSelectAccount={(accountId) => {
+                            // Jump directly to the matching alert in the queue when clicked
+                              const match = alerts.find((a) => a.account.id === accountId);
+                              if (match) setSelectedId(match.id);
+                          }}
+                      />
                       <table
                         style={{
                           width: "100%",

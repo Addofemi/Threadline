@@ -6,6 +6,8 @@ interface MoneyTrailGraphProps {
   nodes: AccountSummary[];
   edges: GraphEdge[];
   focusAccountId: string; // Highlights the currently investigated account
+  alertAccountIds?: Set<string>; // Accounts that have an alert in the queue (clickable)
+  onSelectAccount?: (accountId: string) => void; // Called when a clickable node is clicked
 }
 
 // Positioned node after computing its SVG x/y coordinates
@@ -28,15 +30,17 @@ function formatCompactNaira(amount: string): string {
 // Visual layout constants (all values in SVG pixels)
 const NODE_W = 148;
 const NODE_H = 48;
-const COL_GAP = 110;
-const ROW_GAP = 32;
-const PAD_X = 28;
-const PAD_Y = 28;
+const COL_GAP = 100;
+const ROW_GAP = 30;
+const PAD_X = 24;
+const PAD_Y = 24;
 
 export function MoneyTrailGraph({
   nodes,
   edges,
   focusAccountId,
+  alertAccountIds,
+  onSelectAccount,
 }: MoneyTrailGraphProps) {
   // Recompute node positions only when the graph data changes
   const { positioned, width, height, nodeById } = useMemo(() => {
@@ -83,7 +87,10 @@ export function MoneyTrailGraph({
       const nextLayer = (layerById.get(current) ?? 0) + 1;
       for (const neighbor of outgoing.get(current) ?? []) {
         const existing = layerById.get(neighbor);
-        if (existing === undefined || (nextLayer > existing && nextLayer <= nodes.length)) {
+        if (
+          existing === undefined ||
+          (nextLayer > existing && nextLayer <= nodes.length)
+        ) {
           layerById.set(neighbor, nextLayer);
           queue.push(neighbor);
         }
@@ -150,13 +157,19 @@ export function MoneyTrailGraph({
         borderRadius: "6px",
         backgroundColor: "#f8fafc",
         marginBottom: "0.75rem",
+        padding: "0.25rem",
       }}
     >
+      {/* width: 100% + height: auto scales the SVG smoothly to fit narrow panes */}
       <svg
-        width={width}
-        height={height}
         viewBox={`0 0 ${width} ${height}`}
-        style={{ display: "block" }}
+        style={{
+          display: "block",
+          width: "100%",
+          maxWidth: `${width}px`,
+          height: "auto",
+          margin: "0 auto",
+        }}
       >
         {/* Arrowhead marker definition reused by all transfer edges */}
         <defs>
@@ -228,18 +241,37 @@ export function MoneyTrailGraph({
         {positioned.map(({ account, x, y }) => {
           const isFocus = account.id === focusAccountId;
           const isExt = account.isExternal;
+          const hasAlert = alertAccountIds?.has(account.id) ?? false;
+          const isClickable = Boolean(hasAlert && !isFocus && onSelectAccount);
 
-          // Color-code: blue = flagged focus account, red = external cash-out, slate = other
+          // Color-code: blue = flagged focus account, red = external cash-out, white = other
           const fill = isFocus ? "#dbeafe" : isExt ? "#fee2e2" : "#ffffff";
-          const stroke = isFocus ? "#2563eb" : isExt ? "#dc2626" : "#94a3b8";
+          const stroke = isFocus
+            ? "#2563eb"
+            : isExt
+            ? "#dc2626"
+            : hasAlert
+            ? "#2563eb"
+            : "#94a3b8";
           const label = isFocus
             ? "FLAGGED ACCOUNT"
             : isExt
             ? "EXTERNAL CASH-OUT"
+            : hasAlert
+            ? "CLICK TO INSPECT"
             : account.bankCode;
 
           return (
-            <g key={account.id}>
+            <g
+              key={account.id}
+              onClick={() => isClickable && onSelectAccount?.(account.id)}
+              style={{ cursor: isClickable ? "pointer" : "default" }}
+            >
+              {/* Native SVG tooltip on hover */}
+              <title>
+                {account.accountRef} ({account.bankCode})
+                {isClickable ? " — click to open alert" : ""}
+              </title>
               <rect
                 x={x}
                 y={y}
@@ -266,7 +298,15 @@ export function MoneyTrailGraph({
                 textAnchor="middle"
                 fontSize={9}
                 fontWeight={600}
-                fill={isFocus ? "#1e40af" : isExt ? "#991b1b" : "#475569"}
+                fill={
+                  isFocus
+                    ? "#1e40af"
+                    : isExt
+                    ? "#991b1b"
+                    : hasAlert
+                    ? "#2563eb"
+                    : "#475569"
+                }
               >
                 {label}
               </text>

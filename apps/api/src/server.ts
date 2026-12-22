@@ -29,6 +29,13 @@ const createCaseSchema = z.object({
   assignedTo: z.string().trim().min(2).max(120).default("analyst_demo"),
 });
 
+// Validate query params for GET /api/alerts/:id/graph
+const graphQuerySchema = z.object({
+  depth: z.coerce.number().int().min(1).max(3).default(2),
+  minAmount: z.coerce.number().min(0).default(0),
+  windowHours: z.coerce.number().min(0).max(720).default(24),
+});
+
 // ---------------------------------------------------------------------------
 // 1. Health check: confirms both Express and PostgreSQL are reachable
 // ---------------------------------------------------------------------------
@@ -54,7 +61,7 @@ app.get("/api/alerts", async (req: Request, res: Response) => {
   const { status, limit } = parsed.data;
 
   const alerts = await prisma.alert.findMany({
-    where: status ? { status } : undefined,
+    ...(status ? { where: { status } } : {}),
     orderBy: [{ riskScore: "desc" }, { createdAt: "desc" }],
     take: limit,
     select: {
@@ -89,11 +96,26 @@ app.get("/api/alerts", async (req: Request, res: Response) => {
 
 // ---------------------------------------------------------------------------
 // 3. Money-trail graph: traces incoming/outgoing hops around the flagged account
-//    Example: GET /api/alerts/alt_9lmz4jum3293raf5ne87/graph?depth=2
+//    with optional amount and time-window filters to isolate the mule chain.
+//    Example: GET /api/alerts/alt_9lmz4jum3293raf5ne87/graph?depth=2&minAmount=100000&windowHours=6
 // ---------------------------------------------------------------------------
 app.get("/api/alerts/:id/graph", async (req: Request, res: Response) => {
   const alertId = req.params.id;
-  const maxDepth = Math.min(Math.max(Number(req.query.depth ?? 2), 1), 3);
+  if (typeof alertId !== "string") {
+    res.status(400).json({ error: "Invalid alert ID" });
+    return;
+  }
+
+  const parsed = graphQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "Invalid query parameters",
+      details: parsed.error.flatten(),
+    });
+    return;
+  }
+
+  const { depth: maxDepth, minAmount, windowHours } = parsed.data;
 
   const alert = await prisma.alert.findUnique({
     where: { id: alertId },
@@ -103,6 +125,7 @@ app.get("/api/alerts/:id/graph", async (req: Request, res: Response) => {
       riskScore: true,
       status: true,
       reasons: true,
+      createdAt: true,
       account: {
         select: {
           id: true,
@@ -118,6 +141,29 @@ app.get("/api/alerts/:id/graph", async (req: Request, res: Response) => {
   if (!alert) {
     res.status(404).json({ error: "Alert not found" });
     return;
+  }
+
+  // Anchor the time window to the flagged account's most recent activity
+  let timeFilter: { gte: Date; lte: Date } | undefined;
+  if (windowHours > 0) {
+    const anchorTx = await prisma.transaction.findFirst({
+      where: {
+        OR: [
+          { senderAccountId: alert.accountId },
+          { receiverAccountId: alert.accountId },
+        ],
+        ...(minAmount > 0 ? { amount: { gte: minAmount } } : {}),
+      },
+      orderBy: { occurredAt: "desc" },
+      select: { occurredAt: true },
+    });
+
+    const centerTime = anchorTx?.occurredAt ?? alert.createdAt;
+    const ms = windowHours * 60 * 60 * 1000;
+    timeFilter = {
+      gte: new Date(centerTime.getTime() - ms),
+      lte: new Date(centerTime.getTime() + ms),
+    };
   }
 
   // BFS traversal (both upstream senders and downstream receivers)
@@ -147,6 +193,8 @@ app.get("/api/alerts/:id/graph", async (req: Request, res: Response) => {
           { senderAccountId: { in: ids } },
           { receiverAccountId: { in: ids } },
         ],
+        ...(minAmount > 0 ? { amount: { gte: minAmount } } : {}),
+        ...(timeFilter ? { occurredAt: timeFilter } : {}),
       },
       orderBy: { occurredAt: "asc" },
       select: {
@@ -202,14 +250,20 @@ app.get("/api/alerts/:id/graph", async (req: Request, res: Response) => {
       actor: "analyst_demo",
       entityType: "Alert",
       entityId: alert.id,
-      metadata: { depth: maxDepth, nodeCount: nodes.length, edgeCount: edgeMap.size },
+      metadata: {
+        depth: maxDepth,
+        minAmount,
+        windowHours,
+        nodeCount: nodes.length,
+        edgeCount: edgeMap.size,
+      },
     },
   });
 
   res.json({
     alertId: alert.id,
     focusAccountId: alert.accountId,
-    depth: maxDepth,
+    filters: { depth: maxDepth, minAmount, windowHours, timeFilter: timeFilter ?? null },
     nodes,
     edges: [...edgeMap.values()],
   });
@@ -221,6 +275,11 @@ app.get("/api/alerts/:id/graph", async (req: Request, res: Response) => {
 // ---------------------------------------------------------------------------
 app.post("/api/alerts/:id/case", async (req: Request, res: Response) => {
   const alertId = req.params.id;
+  if (typeof alertId !== "string") {
+    res.status(400).json({ error: "Invalid alert ID" });
+    return;
+  }
+
   const parsed = createCaseSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -251,7 +310,7 @@ app.post("/api/alerts/:id/case", async (req: Request, res: Response) => {
       data: {
         status:
           recommendation === "CLOSE_NO_ACTION"
-            ? AlertStatus.CLOSED
+            ? AlertStatus.DISMISSED
             : AlertStatus.UNDER_REVIEW,
       },
     });

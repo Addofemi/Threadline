@@ -29,6 +29,10 @@ function App() {
   const [loadingAlerts, setLoadingAlerts] = useState(true);
   const [alertsError, setAlertsError] = useState<string | null>(null);
 
+  // --- Queue search and status filter state ---
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+
   // --- Money-trail graph filter & response state ---
   const [depth, setDepth] = useState(2);
   const [minAmount, setMinAmount] = useState(100000);
@@ -71,6 +75,18 @@ function App() {
 
   // Derive the full selected alert object from the current ID
   const selected = alerts.find((a) => a.id === selectedId) ?? null;
+
+  // Filter the alert queue locally by status dropdown and account/ID search box
+  const filteredAlerts = alerts.filter((alert) => {
+    const matchesStatus =
+      statusFilter === "ALL" || alert.status === statusFilter;
+    const query = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      query === "" ||
+      alert.account.accountRef.toLowerCase().includes(query) ||
+      alert.id.toLowerCase().includes(query);
+    return matchesStatus && matchesSearch;
+  });
 
   // Whenever the selected alert or any graph filter changes, reload the graph
   useEffect(() => {
@@ -213,6 +229,116 @@ function App() {
             }}
           >
             {alerts.map((alert) => {
+              const isSelected = alert.id === selectedId;
+              return (
+                <button
+                  key={alert.id}
+                  onClick={() => setSelectedId(alert.id)}
+                  style={{
+                    textAlign: "left",
+                    padding: "0.75rem",
+                    borderRadius: "6px",
+                    border: isSelected
+                      ? "2px solid #2563eb"
+                      : "1px solid #cbd5e1",
+                    backgroundColor: isSelected ? "#eff6ff" : "#ffffff",
+                    color: "#0f172a",
+                    cursor: "pointer",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontWeight: 600,
+                      color: "#0f172a",
+                    }}
+                  >
+                    <span>{alert.account.accountRef}</span>
+                    <span style={{ color: "#1d4ed8" }}>
+                      Risk: {alert.riskScore}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "0.82rem",
+                      color: "#475569",
+                      marginTop: "0.25rem",
+                    }}
+                  >
+                    Status: {alert.status}
+                    {alert.case ? ` · ${alert.case.recommendation}` : ""}
+                  </div>
+                </button>
+              );
+            })}
+          </aside>
+          {/* Left column: search/filter controls + scrollable ranked alert queue */}
+          <aside
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.5rem",
+              maxHeight: "82vh",
+              overflowY: "auto",
+              paddingRight: "0.25rem",
+            }}
+          >
+            {/* Filter controls for narrowing the alert queue */}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.4rem",
+                marginBottom: "0.25rem",
+              }}
+            >
+              {/* Search by account reference (e.g. IND-42-0075) or alert ID */}
+              <input
+                type="text"
+                placeholder="Search account ref or alert ID..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{
+                  padding: "0.45rem 0.6rem",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "6px",
+                  fontSize: "0.85rem",
+                  backgroundColor: "#ffffff",
+                  color: "#0f172a",
+                }}
+              />
+
+              {/* Dropdown to filter alerts by lifecycle status */}
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                style={{
+                  padding: "0.4rem 0.5rem",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "6px",
+                  fontSize: "0.85rem",
+                  backgroundColor: "#ffffff",
+                  color: "#0f172a",
+                }}
+              >
+                <option value="ALL">All Statuses ({alerts.length})</option>
+                <option value="OPEN">OPEN</option>
+                <option value="UNDER_REVIEW">UNDER_REVIEW</option>
+                <option value="ESCALATED">ESCALATED</option>
+                <option value="DISMISSED">DISMISSED</option>
+              </select>
+            </div>
+
+            {/* Show empty state if filters match nothing */}
+            {filteredAlerts.length === 0 && (
+              <p style={{ fontSize: "0.85rem", color: "#64748b", margin: "0.5rem 0" }}>
+                No alerts match your current search or filter.
+              </p>
+            )}
+
+            {/* Render each matching alert as a clickable queue button */}
+            {filteredAlerts.map((alert) => {
               const isSelected = alert.id === selectedId;
               return (
                 <button

@@ -1,20 +1,21 @@
 # Threadline
 
-Anti-money laundering (AML) detection platform built with a reproducible synthetic Nigerian banking transaction generator, a rule-based mule detection engine, and a TypeScript/Express REST API backed by PostgreSQL.
+Anti-money laundering (AML) detection platform built with a reproducible synthetic Nigerian banking transaction generator, a rule-based mule detection engine, a TypeScript/Express REST API backed by PostgreSQL, and a React/Vite analyst dashboard.
 
 ## Architecture
 
 ```text
 Threadline/
 ├── apps/
-│   └── api/          # Node.js, TypeScript, Express 5, Prisma 7 REST API (port 4000)
+│   ├── api/          # Node.js, TypeScript, Express 5, Prisma 7 REST API (port 4000)
+│   └── web/          # Vite, React, TypeScript AML analyst dashboard (port 5173)
 └── services/
     └── engine/       # Python synthetic data generator & rule-based mule detector
-```
+
 
 - **Database:** Dockerized PostgreSQL on port `5434` (managed via Prisma 7).
 - **Detection Logic:** Rapid pass-through heuristic (`inflow -> quick split/forward -> external cash-out`) with deterministic seeds for reproducible evaluation.
-- **Upcoming:** React analyst frontend (`apps/web`).
+- **Analyst Frontend:** Ranked alert queue with search and status filtering, interactive SVG MoneyTrailGraph with noise-reduction filters, and case recommendation workflow.
 
 ## Prerequisites
 
